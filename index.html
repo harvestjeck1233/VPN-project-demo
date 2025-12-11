@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>星盾VPN</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://unpkg.com/alpinejs@3.x.x/dist/cdn.min.js" defer></script>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+<style>
+body { font-family: -apple-system, system-ui, sans-serif; }
+.wave { animation: wave 4s linear infinite; }
+@keyframes wave { 0% { transform: translateX(-100%); } 100% { transform: translateX(100%); } }
+.pulse { animation: pulse 2s infinite; }
+@keyframes pulse { 0%,100% { opacity: .7; } 50% { opacity: 1; } }
+.ring { transition: stroke-dashoffset 2s ease; }
+.scrollbar-hide { -ms-overflow-style: none; scrollbar-width: none; }
+.scrollbar-hide::-webkit-scrollbar { display: none; }
+</style>
+</head>
+<body class="bg-gray-100 min-h-screen" x-data="vpn">
+<div class="pb-24">
+<!-- ==================== 首页（多入口设计） ==================== -->
+<div x-show="page==='home'" x-transition class="px-5 pt-8">
+<div class="text-center mb-8">
+<h1 class="text-5xl font-black">星盾VPN</h1>
+<p class="text-gray-500 mt-2">全球高速 · 零日志 · 一键连接</p>
+</div>
+<!-- 一键连接大按钮 -->
+<div class="mb-10">
+<button @click="toggleVPN()"
+        :class="connected ? 'bg-gradient-to-br from-green-500 to-emerald-600' : 'bg-gradient-to-br from-blue-600 to-indigo-700'"
+class="relative w-full h-96 rounded-3xl shadow-2xl text-white overflow-hidden">
+<div x-show="!connected && !connecting" class="pt-32">
+<i class="fas fa-power-off text-9xl"></i>
+<p class="text-4xl font-black mt-10">点击连接</p>
+</div>
+<div x-show="connecting" class="pt-32 pulse">
+<i class="fas fa-spinner fa-spin text-9xl"></i>
+<p class="text-4xl font-black mt-10">连接中…</p>
+</div>
+<div x-show="connected" class="pt-20 text-center">
+<div class="wave absolute inset-0 bg-white/20"></div>
+<i class="fas fa-shield-alt text-10xl text-green-200 mb-8"></i>
+<p class="text-5xl font-black mb-6">已保护</p>
+<div class="space-y-3 text-xl">
+<p>节点：<span x-text="selectedNode"></span></p>
+<p>IP：<span x-text="ip"></span></p>
+<p>时长：<span x-text="duration"></span></p>
+</div>
+</div>
+</button>
+</div>
+<!-- 5大功能入口横向滚动卡片 -->
+<div class="mb-8">
+<div class="flex gap-4 overflow-x-auto scrollbar-hide pb-4">
+<button @click="speedTest()" class="flex-shrink-0 w-40 bg-white rounded-3xl p-6 text-center shadow-xl">
+<i class="fas fa-tachometer-alt text-5xl text-blue-600 mb-3"></i>
+<p class="font-bold text-lg">网速测试</p>
+</button>
+<button @click="page='nodes'" class="flex-shrink-0 w-40 bg-white rounded-3xl p-6 text-center shadow-xl">
+<i class="fas fa-globe text-5xl text-purple-600 mb-3"></i>
+<p class="font-bold text-lg">我的节点</p>
+</button>
+<button @click="page='subscribe'" class="flex-shrink-0 w-40 bg-white rounded-3xl p-6 text-center shadow-xl">
+<i class="fas fa-crown text-5xl text-yellow-500 mb-3"></i>
+<p class="font-bold text-lg">订阅套餐</p>
+</button>
+<button class="flex-shrink-0 w-40 bg-white rounded-3xl p-6 text-center shadow-xl">
+<i class="fas fa-project-diagram text-5xl text-green-600 mb-3"></i>
+<p class="font-bold text-lg">智能分流</p>
+</button>
+<button @click="page='contact'" class="flex-shrink-0 w-40 bg-white rounded-3xl p-6 text-center shadow-xl">
+<i class="fas fa-headset text-5xl text-red-600 mb-3"></i>
+<p class="font-bold text-lg">联系客服</p>
+</button>
+<button @click="page='subscribe'" class="flex-shrink-0 w-40 bg-gradient-to-br from-yellow-500 to-orange-600 rounded-3xl p-6 text-center shadow-2xl text-white">
+<i class="fas fa-shopping-cart text-5xl mb-3"></i>
+<p class="font-bold text-lg">立即购买</p>
+</button>
+</div>
+</div>
+<!-- 当前网速简洁显示 -->
+<div class="bg-white rounded-3xl p-6 shadow-xl mb-8">
+<div class="flex justify-around text-center">
+<div>
+<p class="text-gray-500">下载</p>
+<p class="text-4xl font-black text-blue-600" x-text="download.toFixed(1)">0.0</p>
+</div>
+<div>
+<p class="text-gray-500">上传</p>
+<p class="text-4xl font-black text-green-600" x-text="upload.toFixed(1)">0.0</p>
+</div>
+<div>
+<p class="text-gray-500">延迟</p>
+<p class="text-4xl font-black text-orange-600" x-text="ping">—</p>
+</div>
+</div>
+</div>
+<!-- 免费节点快捷切换 -->
+<div>
+<h3 class="font-bold text-lg mb-4">免费节点</h3>
+<template x-for="n in freeNodes">
+<div @click="selectedNode=n.name; connected=false"
+             :class="selectedNode===n.name ? 'border-blue-500 ring-4 ring-blue-100' : 'border-gray-200'"
+class="bg-white rounded-2xl p-5 mb-3 border-2 flex items-center justify-between">
+<div class="flex items-center">
+<div class="w-14 h-14 bg-gradient-to-br from-red-500 to-pink-500 rounded-xl flex items-center justify-center text-white font-bold text-xl mr-4" x-text="n.flag"></div>
+<div>
+<p class="font-semibold text-lg" x-text="n.name"></p>
+<p class="text-sm text-gray-500" x-text="n.info"></p>
+</div>
+</div>
+<i class="fas fa-wifi text-green-500 text-2xl"></i>
+</div>
+</template>
+</div>
+</div>
+<!-- ==================== 节点列表页 ==================== -->
+<div x-show="page==='nodes'" x-transition class="px-6 pt-8">
+<h2 class="text-3xl font-black mb-6">所有节点</h2>
+<div class="space-y-3">
+<template x-for="n in allNodes">
+<div @click="selectedNode=n.name; page='home'"
+class="bg-white rounded-2xl p-5 flex items-center justify-between">
+<div class="flex items-center">
+<div class="w-14 h-14 bg-gradient-to-br from-indigo-500 to-purple-600 rounded-xl flex-center text-white font-bold text-2xl mr-4" x-text="n.flag"></div>
+<div>
+<p class="font-semibold text-lg" x-text="n.name"></p>
+<p class="text-sm text-gray-500" x-text="n.info"></p>
+</div>
+</div>
+<div class="text-right">
+<p class="text-green-500 font-bold" x-text="n.speed"></p>
+<p class="text-xs text-gray-500" x-text="n.ping"></p>
+</div>
+</div>
+</template>
+</div>
+</div>
+<!-- ==================== 订阅套餐页 ==================== -->
+<div x-show="page==='subscribe'" x-transition class="px-6 pt-8">
+<h2 class="text-3xl font-black text-center mb-8">选择套餐</h2>
+<div class="flex gap-3 overflow-x-auto pb-3 mb-8 scrollbar-hide">
+<template x-for="c in cycles">
+<button @click="cycle=c" :class="cycle===c?'bg-blue-600 text-white':'bg-gray-200'"
+class="px-6 py-3 rounded-full font-bold whitespace-nowrap">
+<span x-text="c"></span>付
+</button>
+</template>
+</div>
+<div class="space-y-6">
+<div class="bg-white rounded-3xl p-6 border-2 border-gray-200">
+<h3 class="text-2xl font-bold text-center">普通套餐</h3>
+<p class="text-5xl font-black text-center text-orange-500 my-4" x-text="price('basic')"></p>
+<ul class="space-y-2 mb-6 text-gray-700">
+<li>60+ 节点</li>
+<li>最高 50Mbps 限速</li>
+<li>支持 3 台设备</li>
+<li>基本VPN保护</li>
+<li>标准加密</li>
+</ul>
+<button class="w-full bg-orange-500 text-white py-4 rounded-2xl font-bold text-xl">选择普通</button>
+</div>
+<div class="bg-gradient-to-br from-purple-600 to-pink-600 text-white rounded-3xl p-6 relative scale-105 shadow-2xl">
+<div class="absolute top-2 right-4 bg-yellow-400 text-black px-4 py-1 rounded-full font-bold">推荐</div>
+<h3 class="text-2xl font-bold text-center">高级套餐</h3>
+<p class="text-5xl font-black text-center my-4" x-text="price('pro')"></p>
+<ul class="space-y-2 mb-6">
+<li>200+ 全球节点</li>
+<li>不限速 (最高 500Mbps+)</li>
+<li>支持 8 台设备</li>
+<li>解锁 Netflix/Disney+/YouTube Premium</li>
+<li>专属客服优先支持</li>
+<li>高级威胁保护</li>
+</ul>
+<button class="w-full bg-white text-purple-600 py-4 rounded-2xl font-bold text-xl">立即升级</button>
+</div>
+<div class="bg-gradient-to-br from-gray-900 to-black text-white rounded-3xl p-6 border-4 border-yellow-500">
+<i class="fas fa-crown text-7xl text-yellow-400 block text-center mb-4"></i>
+<h3 class="text-2xl font-bold text-center">顶级套餐</h3>
+<p class="text-5xl font-black text-center my-4" x-text="price('ultimate')"></p>
+<ul class="space-y-2 mb-6">
+<li>所有高级功能</li>
+<li>独享专属 IP</li>
+<li>支持 15 台设备</li>
+<li>最高优先级带宽</li>
+<li>24/7 专人技术支持</li>
+<li>高级隐私工具</li>
+<li>量子加密保护</li>
+</ul>
+<button class="w-full bg-yellow-400 text-black py-4 rounded-2xl font-bold text-xl">成为顶级</button>
+</div>
+</div>
+</div>
+<!-- ==================== 设置页 ==================== -->
+<div x-show="page==='settings'" x-transition class="px-6 pt-8">
+<h2 class="text-3xl font-black mb-8">设置</h2>
+<div class="space-y-6">
+<div class="bg-white rounded-2xl p-6 space-y-5">
+<h3 class="font-bold text-lg">连接设置</h3>
+<label class="flex justify-between"><span>启动时自动连接</span><input type="checkbox" class="w-6 h-6"></label>
+<label class="flex justify-between"><span>Kill Switch</span><input type="checkbox" checked class="w-6 h-6"></label>
+</div>
+<div class="bg-white rounded-2xl p-6">
+<h3 class="font-bold text-lg mb-4">协议选择</h3>
+<select class="w-full bg-gray-100 rounded-xl p-4 text-lg">
+<option>WireGuard（推荐）</option>
+<option>IKEv2</option>
+<option>OpenVPN</option>
+</select>
+</div>
+<div class="bg-white rounded-2xl p-6 space-y-5">
+<h3 class="font-bold text-lg">个人账号</h3>
+<button class="w-full text-left font-semibold py-3 border-b">查看账号信息</button>
+<button class="w-full text-left font-semibold py-3 border-b">更改密码</button>
+<button class="w-full text-left font-semibold py-3">注销账号</button>
+</div>
+<div class="bg-white rounded-2xl p-6 space-y-5">
+<h3 class="font-bold text-lg">推广与奖励</h3>
+<button class="w-full text-left font-semibold py-3 border-b">邀请好友</button>
+<button class="w-full text-left font-semibold py-3">查看推广链接</button>
+</div>
+<div class="bg-white rounded-2xl p-6 space-y-5">
+<h3 class="font-bold text-lg">隐私与支持</h3>
+<button class="w-full text-left font-semibold py-3 border-b">隐私政策</button>
+<button class="w-full text-left font-semibold py-3 border-b">服务条款</button>
+<button @click="page='contact'" class="w-full text-left font-semibold py-3">联系客服</button>
+</div>
+</div>
+</div>
+<!-- ==================== 联系客服页 ==================== -->
+<div x-show="page==='contact'" x-transition class="px-6 pt-8">
+<h2 class="text-3xl font-black text-center mb-10">联系客服 · 24小时在线</h2>
+<a href="#" class="block bg-gradient-to-r from-cyan-500 to-blue-600 text-white rounded-3xl p-10 text-center shadow-2xl mb-8">
+<i class="fas fa-comment-dots text-6xl mb-4"></i>
+<p class="text-3xl font-black">实时聊天</p>
+<p class="mt-2 opacity-90">平均响应 < 30 秒</p>
+</a>
+<div class="bg-white rounded-2xl p-6 space-y-6">
+<a href="https://t.me/xingdunvpn" class="flex justify-between items-center">
+<div class="flex items-center"><i class="fab fa-telegram text-4xl text-blue-500 mr-4"></i><span class="text-lg">Telegram 官方群</span></div>
+<i class="fas fa-chevron-right"></i>
+</a>
+<a href="https://twitter.com/xingdunvpn" class="flex justify-between items-center border-t pt-6">
+<div class="flex items-center"><i class="fab fa-twitter text-4xl text-blue-400 mr-4"></i><span class="text-lg">Twitter (@xingdunvpn)</span></div>
+<i class="fas fa-chevron-right"></i>
+</a>
+<a href="https://discord.gg/xingdunvpn" class="flex justify-between items-center border-t pt-6">
+<div class="flex items-center"><i class="fab fa-discord text-4xl text-purple-500 mr-4"></i><span class="text-lg">Discord 服务器</span></div>
+<i class="fas fa-chevron-right"></i>
+</a>
+<a href="https://www.reddit.com/r/xingdunvpn" class="flex justify-between items-center border-t pt-6">
+<div class="flex items-center"><i class="fab fa-reddit text-4xl text-orange-500 mr-4"></i><span class="text-lg">Reddit (r/xingdunvpn)</span></div>
+<i class="fas fa-chevron-right"></i>
+</a>
+<a href="https://www.youtube.com/channel/xingdunvpn" class="flex justify-between items-center border-t pt-6">
+<div class="flex items-center"><i class="fab fa-youtube text-4xl text-red-600 mr-4"></i><span class="text-lg">YouTube 频道</span></div>
+<i class="fas fa-chevron-right"></i>
+</a>
+<a href="mailto:support@xingdun.com" class="flex justify-between items-center border-t pt-6">
+<div class="flex items-center"><i class="fas fa-envelope text-4xl text-red-500 mr-4"></i><span class="text-lg">邮件支持</span></div>
+<i class="fas fa-chevron-right"></i>
+</a>
+</div>
+</div>
+</div>
+<!-- 底部导航栏 -->
+<nav class="fixed bottom-0 inset-x-0 bg-white border-t border-gray-200 h-20 flex justify-around items-center text-gray-600">
+<button @click="page='home'" :class="page==='home'?'text-blue-600':''"><i class="fas fa-home text-2xl"></i><p class="text-xs mt-1">首页</p></button>
+<button @click="page='nodes'" :class="page==='nodes'?'text-blue-600':''"><i class="fas fa-globe text-2xl"></i><p class="text-xs mt-1">节点</p></button>
+<button @click="page='subscribe'" :class="page==='subscribe'?'text-purple-600':''"><i class="fas fa-crown text-2xl"></i><p class="text-xs mt-1">套餐</p></button>
+<button @click="page='settings'" :class="page==='settings'?'text-green-600':''"><i class="fas fa-cog text-2xl"></i><p class="text-xs mt-1">设置</p></button>
+</nav>
+<script>
+const vpn = {
+page: 'home',
+connected: false,
+connecting: false,
+selectedNode: '新加坡免费',
+ip: '获取中...',
+duration: '00:00:00',
+timer: null,
+download: 0, upload: 0, ping: '—',
+cycle: '月',
+cycles: ['日','周','月','季','年','永久'],
+freeNodes: [
+    {name:'新加坡免费', flag:'SG', info:'延迟 42ms · 限速 5Mbps'},
+    {name:'日本免费', flag:'JP', info:'延迟 58ms · 限速 5Mbps'}
+  ],
+allNodes: [
+    {name:'香港 VIP', flag:'HK', speed:'412Mbps', ping:'8ms'},
+    {name:'美国 西海岸', flag:'US', speed:'298Mbps', ping:'138ms'},
+    {name:'新加坡 VIP', flag:'SG', speed:'489Mbps', ping:'6ms'}
+  ],
+toggleVPN() {
+if (this.connected) {
+this.connected = false; this.stopTimer();
+    } else {
+this.connecting = true;
+setTimeout(() => {
+this.connecting = false;
+this.connected = true;
+this.ip = '104.28.×××.×××';
+this.startTimer();
+      }, 1800);
+    }
+  },
+startTimer() {
+let s = 0;
+this.timer = setInterval(() => {
+s++;
+this.duration = new Date(s*1000).toISOString().substr(11,8);
+    }, 1000);
+  },
+stopTimer() { clearInterval(this.timer); this.duration='00:00:00'; },
+speedTest() {
+if (!this.connected) return alert('请先连接VPN');
+this.download = this.upload = 0; this.ping = '—';
+let dl = 0, ul = 0;
+const t1 = setInterval(() => { dl += Math.random()*30; if(dl>180) clearInterval(t1); this.download = dl; }, 100);
+setTimeout(() => {
+const t2 = setInterval(() => { ul += Math.random()*25; if(ul>110) clearInterval(t2); this.upload = ul; }, 120);
+    }, 1200);
+setTimeout(() => this.ping = Math.floor(Math.random()*25+10)+'ms', 900);
+  },
+price(t) {
+const p = {basic:{日:5,周:25,月:39,季:99,年:299,永久:599},
+pro:{日:10,周:49,月:79,季:199,年:699,永久:1299},
+ultimate:{日:20,周:99,月:149,季:399,年:1299,永久:2499}}
+return '¥' + p[t][this.cycle];
+  }
+}
+</script>
+</body>
+</html>
